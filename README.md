@@ -71,3 +71,7 @@ Python 3.10, FastAPI, Streamlit, PyTorch, HuggingFace Transformers, OpenCV, ffpr
 ## License
 
 MIT
+
+## Author
+
+Atharva Sathaye
