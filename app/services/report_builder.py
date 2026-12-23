@@ -1,6 +1,4 @@
-from typing import List, Optional
-import random
-import hashlib
+from typing import List, Optional, Tuple
 
 from app.schemas import AnalysisReport, ModelSignal, TimelinePoint
 
@@ -13,11 +11,6 @@ def _risk_label(score: float) -> str:
     return "high"
 
 
-def _seed_from_key(seed_key: str) -> int:
-    digest = hashlib.sha256(seed_key.encode("utf-8")).hexdigest()
-    return int(digest[:8], 16)
-
-
 def build_report(
     report_id: str,
     filename: str,
@@ -27,20 +20,19 @@ def build_report(
     frame_fake_prob: float,
     frame_model_note: Optional[str] = None,
     frame_consistency: float = 1.0,
+    frame_scores: Optional[List[Tuple[float, float]]] = None,
 ) -> AnalysisReport:
     """
-    Hybrid report:
-      - frame_artifacts_cnn uses REAL pretrained detector
-      - temporal_consistency + audio_visual_sync remain placeholders for now
-      - confidence now incorporates frame_consistency
+    Build the report from the frame detector, the only signal that is scored.
+
+    - manipulation_probability is the frame detector's trimmed-mean score.
+    - temporal_consistency and audio_visual_sync are listed as not yet built;
+      they do not feed any score.
+    - confidence comes from how consistent the per-frame scores are.
+    - the timeline averages the real per-frame scores in each segment.
+      frame_scores is a list of (time in seconds, fake probability).
     """
-    rng = random.Random(_seed_from_key(report_id))
-
     cnn_score = float(min(1.0, max(0.0, frame_fake_prob)))
-
-    # placeholder signals anchored near cnn_score
-    temporal_score = min(1.0, max(0.0, cnn_score + rng.uniform(-0.15, 0.15)))
-    avsync_score = min(1.0, max(0.0, cnn_score + rng.uniform(-0.20, 0.20)))
 
     signals: List[ModelSignal] = [
         ModelSignal(
@@ -50,32 +42,24 @@ def build_report(
         ),
         ModelSignal(
             name="temporal_consistency",
-            score=temporal_score,
-            note="Blink/micro-expression consistency (placeholder)",
+            score=0.0,
+            note="Not built yet; not used in any score",
         ),
         ModelSignal(
             name="audio_visual_sync",
-            score=avsync_score,
-            note="Lip-phoneme alignment check (placeholder)",
+            score=0.0,
+            note="Not built yet; not used in any score",
         ),
     ]
 
-    manipulation_probability = sum(s.score for s in signals) / len(signals)
+    manipulation_probability = cnn_score
 
-    # agreement among the 3 signals
-    scores = [s.score for s in signals]
-    spread = max(scores) - min(scores)
-    model_agreement = 1.0 - spread
+    # With one scored signal there is nothing to disagree with.
+    model_agreement = 1.0
 
-    # incorporate frame consistency (0..1) into confidence
+    # Confidence: stable frame-level scores => more confidence, within [0.2, 0.95]
     fc = float(min(1.0, max(0.0, frame_consistency)))
-
-    # Confidence heuristic:
-    # - rewards agreement across signals
-    # - rewards stable frame-level behavior
-    # - stays within [0.2, 0.95]
-    confidence = 0.20 + 0.45 * model_agreement + 0.30 * fc
-    confidence = max(0.20, min(0.95, confidence))
+    confidence = max(0.20, min(0.95, 0.20 + 0.75 * fc))
 
     trust_score = int(round((1.0 - manipulation_probability) * 100))
     editorial_risk = _risk_label(manipulation_probability)
@@ -87,26 +71,7 @@ def build_report(
     else:
         recommendation = "Low manipulation signals detected; continue standard editorial checks."
 
-    # timeline (deterministic heuristic)
-    timeline: List[TimelinePoint] = []
-    segments = 6
-    seg_len = approx_duration_sec / segments if approx_duration_sec > 0 else 2.0
-    top_signals = ["audio_visual_sync", "temporal_consistency", "frame_artifacts_cnn"]
-
-    base = manipulation_probability
-    for i in range(segments):
-        t0 = i * seg_len
-        t1 = (i + 1) * seg_len
-        seg_score = min(1.0, max(0.0, base + rng.uniform(-0.12, 0.12)))
-        timeline.append(
-            TimelinePoint(
-                t_start_sec=round(t0, 2),
-                t_end_sec=round(t1, 2),
-                risk_score=round(seg_score, 3),
-                risk_label=_risk_label(seg_score),
-                top_signal=rng.choice(top_signals),
-            )
-        )
+    timeline = build_timeline(frame_scores or [], approx_duration_sec)
 
     return AnalysisReport(
         video_id=report_id,
@@ -122,6 +87,38 @@ def build_report(
         frames_analyzed=frames_analyzed,
         fps=round(float(fps), 3),
     )
+
+
+def build_timeline(
+    frame_scores: List[Tuple[float, float]],
+    approx_duration_sec: float,
+    segments: int = 6,
+) -> List[TimelinePoint]:
+    """Average the scored frames that fall in each of `segments` equal windows.
+    Windows with no scored frame are left out rather than invented."""
+    if not frame_scores:
+        return []
+    end = max(approx_duration_sec, max(t for t, _ in frame_scores))
+    seg_len = end / segments if end > 0 else 1.0
+
+    timeline: List[TimelinePoint] = []
+    for i in range(segments):
+        t0, t1 = i * seg_len, (i + 1) * seg_len
+        last = i == segments - 1
+        in_seg = [p for t, p in frame_scores if t0 <= t < t1 or (last and t == t1)]
+        if not in_seg:
+            continue
+        seg_score = min(1.0, max(0.0, sum(in_seg) / len(in_seg)))
+        timeline.append(
+            TimelinePoint(
+                t_start_sec=round(t0, 2),
+                t_end_sec=round(t1, 2),
+                risk_score=round(seg_score, 3),
+                risk_label=_risk_label(seg_score),
+                top_signal="frame_artifacts_cnn",
+            )
+        )
+    return timeline
 
 
 def estimate_duration_sec(fps: float, num_frames_saved: int, every_n_frames: int) -> float:

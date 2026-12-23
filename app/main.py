@@ -71,7 +71,7 @@ async def analyze_video(file: UploadFile = File(...)):
     q_status = quality_flag(blur_avg=q["blur_avg"], face_rate=q["face_rate"])
 
     # Deepfake detector
-    frame_fake_prob, frame_consistency, frame_note = score_frames_fake_probability(
+    frame_fake_prob, frame_consistency, frame_note, per_frame = score_frames_fake_probability(
         frame_paths=frame_paths,
         max_frames_to_score=12,
         top_k=5,
@@ -86,6 +86,7 @@ async def analyze_video(file: UploadFile = File(...)):
         frame_fake_prob=frame_fake_prob,
         frame_model_note=frame_note,
         frame_consistency=frame_consistency,
+        frame_scores=[(i * EVERY_N_FRAMES / fps if fps > 0 else float(i), prob) for i, prob in per_frame],
     )
 
     out = report.model_dump()

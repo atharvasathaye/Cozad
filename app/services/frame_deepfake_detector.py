@@ -87,7 +87,7 @@ def score_frames_fake_probability(
     frame_paths: List[str],
     max_frames_to_score: int = 12,
     top_k: int = 5,
-) -> Tuple[float, float, str]:
+) -> Tuple[float, float, str, List[Tuple[int, float]]]:
     """
     Scores a subset of frames with a pretrained deepfake image detector.
 
@@ -95,18 +95,19 @@ def score_frames_fake_probability(
         avg_fake_probability: robust (trimmed mean) fake probability over sampled frames
         consistency: 1 - stdev (clipped) => higher means more consistent across frames
         note: human-readable note for report transparency
+        per_frame: (index into frame_paths, fake probability) for each scored frame
     """
     if not frame_paths:
-        return 0.5, 0.0, "No frames provided; defaulted to 0.5"
+        return 0.5, 0.0, "No frames provided; defaulted to 0.5", []
 
     pipe = _get_pipe()
 
     # Sample evenly across the video
     if len(frame_paths) > max_frames_to_score:
         idxs = [round(i * (len(frame_paths) - 1) / (max_frames_to_score - 1)) for i in range(max_frames_to_score)]
-        sampled = [frame_paths[i] for i in idxs]
     else:
-        sampled = frame_paths
+        idxs = list(range(len(frame_paths)))
+    sampled = [frame_paths[i] for i in idxs]
 
     probs: List[float] = []
     for p in sampled:
@@ -136,7 +137,7 @@ def score_frames_fake_probability(
         f"Scored {len(sampled)} frames using {MODEL_ID}; "
         f"agg=trimmed_mean(20%); min={min(probs):.3f}, max={max(probs):.3f}, stdev={stdev:.3f}"
     )
-    return float(avg), float(consistency), note
+    return float(avg), float(consistency), note, list(zip(idxs, probs))
 
 
 def debug_predict_one_frame(frame_path: str, top_k: int = 5) -> Dict[str, Any]:
