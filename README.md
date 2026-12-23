@@ -14,7 +14,9 @@ The platform runs three analysis stages on every uploaded video:
 2. **Quality gating.** Checks blur level (Laplacian variance) and face detection rate (Haar cascade) before analysis begins. Low-quality uploads are flagged before wasting compute.
 3. **Metadata inspection.** Reads video container metadata via ffprobe, checking encoder software, device info, stream properties, and timestamp consistency.
 
-Results are combined into a JSON report with a trust score (0-100), manipulation probability, frame-by-frame risk timeline, and plain-language editorial recommendations.
+Results are combined into a JSON report with a trust score (0-100), manipulation probability, a risk timeline built from the scored frames, and plain-language editorial recommendations. The score comes from the frame detector alone; temporal-consistency and audio-visual-sync checks are listed in the report as not built yet.
+
+Run the tests with `pip install pytest && python -m pytest -q tests` (no model download needed).
 
 ## Architecture
 
@@ -74,4 +76,4 @@ MIT
 
 ## Author
 
-Atharva Sathaye
+Atharva Sathaye
