@@ -20,7 +20,20 @@ Run the tests with `pip install pytest && python -m pytest -q tests` (no model d
 
 ## Architecture
 
-![VeriStream AI Architecture](docs/architecture.png)
+```mermaid
+flowchart LR
+    ui["streamlit_app.py"] -->|upload| up["POST /analyze/video<br/>app/main.py"]
+    up --> md["metadata_inspector.py<br/>ffprobe"]
+    up --> ex["video_frames.py<br/>every 5th frame, up to 60"]
+    ex --> qg["quality_gate.py<br/>blur + face rate"]
+    ex --> fd["frame_deepfake_detector.py<br/>HF classifier on 12 frames"]
+    fd -->|"trimmed mean + per-frame scores"| rb["report_builder.py<br/>score, confidence, timeline"]
+    rb --> merge["main.py adds quality and metadata;<br/>low quality caps confidence at 0.45"]
+    qg --> merge
+    md --> merge
+    merge --> st["report_store.py<br/>JSON on disk"]
+    merge -->|response| ui
+```
 
 ## Setup
 
